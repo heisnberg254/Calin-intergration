@@ -300,16 +300,18 @@ def _sync_meter_readings(start, end):
 def _update_last_reading():
     """Set each Water Meter's "Last Synced" to the date of its newest real
     reading, so a stale date flags a meter that has stopped reporting. Days
-    the meter sent -1 do not count."""
-    latest_readings = frappe.db.sql("""
-        SELECT meter, MAX(reading_date) AS last_reading
-        FROM `tabMeter Reading`
-        WHERE cumulative_reading >= 0
-        GROUP BY meter
-    """, as_dict=True)
-    for row in latest_readings:
-        frappe.db.set_value("Water Meter", row.meter, "datetime_zrga", row.last_reading, update_modified=False)
-
+    the meter sent -1 do not count, and a meter that never sent a real
+    reading is left empty."""
+    frappe.db.sql("""
+        UPDATE `tabWater Meter` wm
+        LEFT JOIN (
+            SELECT meter, MAX(reading_date) AS last_reading
+            FROM `tabMeter Reading`
+            WHERE cumulative_reading >= 0
+            GROUP BY meter
+        ) r ON r.meter = wm.name
+        SET wm.datetime_zrga = r.last_reading
+    """)
     frappe.db.commit()
 
 

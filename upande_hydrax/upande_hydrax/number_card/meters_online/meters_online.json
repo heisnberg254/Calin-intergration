@@ -1,0 +1,20 @@
+{
+ "color": "#10b981",
+ "creation": "2026-12-02 10:00:00.000000",
+ "docstatus": 0,
+ "doctype": "Number Card",
+ "filters_json": "{}",
+ "is_public": 1,
+ "is_standard": 1,
+ "label": "Meters Online",
+ "method": "upande_hydrax.upande_hydrax.api.get_meters_online",
+ "modified": "2026-12-02 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Upande Hydrax",
+ "name": "Meters Online",
+ "owner": "Administrator",
+ "show_full_number": 1,
+ "show_percentage_stats": 0,
+ "stats_time_interval": "Daily",
+ "type": "Custom"
+}

@@ -1,7 +1,7 @@
 {
  "app": "upande_hydrax",
  "charts": [],
- "content": "[{\"id\": \"nc-active-meters\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Active Water Meters\", \"col\": 4}}, {\"id\": \"0e4768cd69\", \"type\": \"custom_block\", \"data\": {\"custom_block_name\": \"Upande Sensors\", \"col\": 12}}]",
+ "content": "[{\"id\": \"nc-active-meters\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Active Water Meters\", \"col\": 4}}, {\"id\": \"nc-meters-online\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Meters Online\", \"col\": 4}}, {\"id\": \"nc-meters-offline\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Meters Offline\", \"col\": 4}}, {\"id\": \"sc-site-kpis\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Site KPIs\", \"col\": 4}}, {\"id\": \"sc-meter-reporting\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Meter Reporting\", \"col\": 4}}, {\"id\": \"0e4768cd69\", \"type\": \"custom_block\", \"data\": {\"custom_block_name\": \"Upande Sensors\", \"col\": 12}}]",
  "custom_blocks": [
   {
    "custom_block_name": "Upande Sensors",
@@ -20,7 +20,7 @@
  "link_to": null,
  "link_type": "DocType",
  "links": [],
- "modified": "2026-09-15 12:00:00.000000",
+ "modified": "2026-12-02 10:00:00.000000",
  "module": "Upande Hydrax",
  "module_onboarding": null,
  "name": "Overview",
@@ -28,6 +28,14 @@
   {
    "label": "Active Water Meters",
    "number_card_name": "Active Water Meters"
+  },
+  {
+   "label": "Meters Online",
+   "number_card_name": "Meters Online"
+  },
+  {
+   "label": "Meters Offline",
+   "number_card_name": "Meters Offline"
   }
  ],
  "parent_page": "Upande Calin Integration",
@@ -36,7 +44,22 @@
  "restrict_to_domain": null,
  "roles": [],
  "sequence_id": 1.0,
- "shortcuts": [],
+ "shortcuts": [
+  {
+   "color": "Blue",
+   "label": "Site KPIs",
+   "link_to": "Site KPIs",
+   "report_ref_doctype": "Daily Water Consumption",
+   "type": "Report"
+  },
+  {
+   "color": "Red",
+   "label": "Meter Reporting",
+   "link_to": "Meter Reporting",
+   "report_ref_doctype": "Water Meter",
+   "type": "Report"
+  }
+ ],
  "sidebar_items": [],
  "standard": 0,
  "title": "Overview",

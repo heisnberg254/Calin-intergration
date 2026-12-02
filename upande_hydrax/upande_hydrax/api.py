@@ -1,5 +1,38 @@
 import frappe
 
+# A meter is online if its newest real reading is this recent. Calin posts a
+# day's reading the next day, so yesterday's reading is the newest to expect.
+REPORTING_WINDOW_DAYS = 2
+
+
+def meter_reporting_status(last_reading):
+    """Online, Offline or Never for a meter's newest real reading."""
+    if not last_reading:
+        return "Never"
+    cutoff = frappe.utils.add_days(frappe.utils.nowdate(), -REPORTING_WINDOW_DAYS)
+    return "Online" if frappe.utils.getdate(last_reading) >= frappe.utils.getdate(cutoff) else "Offline"
+
+
+def _reporting_counts():
+    counts = {"Online": 0, "Offline": 0, "Never": 0}
+    for last in frappe.get_all("Water Meter", filters={"status": "Active"}, pluck="datetime_zrga"):
+        counts[meter_reporting_status(last)] += 1
+    return counts
+
+
+@frappe.whitelist()
+def get_meters_online(filters=None):
+    """Number card: active meters that sent a real reading recently."""
+    return {"value": _reporting_counts()["Online"], "fieldtype": "Int"}
+
+
+@frappe.whitelist()
+def get_meters_offline(filters=None):
+    """Number card: active meters with no recent real reading, including those
+    that have never sent one."""
+    counts = _reporting_counts()
+    return {"value": counts["Offline"] + counts["Never"], "fieldtype": "Int"}
+
 
 @frappe.whitelist()
 def get_dashboard_summary():
@@ -13,12 +46,13 @@ def get_dashboard_summary():
     yesterday = frappe.utils.add_days(today, -1)
     month_start = frappe.utils.get_first_day(today)
 
+    # -1 means the meter did not report that day, so it is not a reading
     active_meters = frappe.db.sql("""
         SELECT COUNT(DISTINCT meter) FROM `tabMeter Reading`
-        WHERE DATE(reading_date) >= %s
+        WHERE DATE(reading_date) >= %s AND cumulative_reading >= 0
     """, (yesterday,))[0][0] or 0
 
-    # Estimated from tokens (see consumption.py); the meters send no readings
+    # Metered where the meters report, otherwise estimated from tokens (see consumption.py)
     total_consumption_today = frappe.db.sql("""
         SELECT SUM(daily_consumption) FROM `tabDaily Water Consumption` WHERE date = %s
     """, (today,))[0][0] or 0
@@ -87,7 +121,7 @@ def get_site_list():
 @frappe.whitelist()
 def get_consumption_trend(days: int = 14):
     start_date = frappe.utils.add_days(frappe.utils.nowdate(), -(int(days) - 1))
-    # Estimated from tokens (see consumption.py); the meters send no readings
+    # Metered where the meters report, otherwise estimated from tokens (see consumption.py)
     rows = frappe.db.sql("""
         SELECT date AS day, SUM(daily_consumption) AS consumption
         FROM `tabDaily Water Consumption`
