@@ -12,7 +12,8 @@
   "site",
   "column_break_a",
   "daily_consumption",
-  "units_m3"
+  "units_m3",
+  "source"
  ],
  "fields": [
   {
@@ -55,19 +56,28 @@
    "label": "Daily Consumption (L)",
    "in_list_view": 1,
    "precision": "1",
-   "description": "Estimated from tokens: each purchase is spread over the days until the next one. The last few days change when a new token is bought."
+   "description": "Metered: this day's meter reading minus the day before. Estimated: each token purchase spread over the days until the next one; the last few days change when a new token is bought."
   },
   {
    "fieldname": "units_m3",
    "fieldtype": "Float",
    "label": "Units (m3)",
    "precision": "3"
+  },
+  {
+   "fieldname": "source",
+   "fieldtype": "Select",
+   "options": "Estimated\nMetered",
+   "default": "Estimated",
+   "label": "Source",
+   "in_list_view": 1,
+   "in_standard_filter": 1
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-11-23 11:30:00.000000",
+ "modified": "2026-12-02 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Upande Hydrax",
  "name": "Daily Water Consumption",

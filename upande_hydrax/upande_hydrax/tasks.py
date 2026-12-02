@@ -192,33 +192,81 @@ def sync_all_water_meters():
     frappe.msgprint(f"Water Meter sync complete: {created} created, {updated} updated")
 
 
+# Calin writes a day's reading the next day or later, so each hourly run
+# re-reads the last week and picks up readings that arrived late
+READING_SYNC_DAYS = 7
+# Backfill asks Calin for this many days per request series, saving after each
+BACKFILL_WINDOW_DAYS = 7
+
+
 @frappe.whitelist()
-def sync_all_meter_readings():
+def sync_all_meter_readings(days=READING_SYNC_DAYS):
+    """Save Calin's daily readings for the last `days` days."""
+    today = frappe.utils.getdate(frappe.utils.nowdate())
+    created, updated, skipped = _sync_meter_readings(frappe.utils.add_days(today, -int(days)), today)
+    _update_last_reading()
+    frappe.msgprint(f"Meter Reading sync complete: {created} created, {updated} updated, {skipped} skipped")
+
+
+def backfill_meter_readings(start_date, end_date=None):
+    """Save every daily reading Calin holds from start_date to end_date (default
+    today), a week at a time so a slow or failed request loses at most a week.
+    Then rebuild daily consumption so the metered days take effect."""
+    from upande_hydrax.upande_hydrax.consumption import rebuild
+
+    start = frappe.utils.getdate(start_date)
+    end = frappe.utils.getdate(end_date or frappe.utils.nowdate())
+    totals = [0, 0, 0]
+
+    window_start = start
+    while window_start <= end:
+        window_end = min(frappe.utils.add_days(window_start, BACKFILL_WINDOW_DAYS - 1), end)
+        counts = _sync_meter_readings(window_start, window_end)
+        totals = [a + b for a, b in zip(totals, counts)]
+        window_start = frappe.utils.add_days(window_end, 1)
+
+    _update_last_reading()
+    rebuild(start, end)
+    return dict(zip(("created", "updated", "skipped"), totals))
+
+
+def _sync_meter_readings(start, end):
+    """Fetch Calin's daily readings for start..end (both inclusive) and save one
+    Meter Reading per meter per day, updating rows that already exist. A reading
+    of -1 means the meter did not report that day; it is kept as Calin sent it."""
     settings = frappe.get_single("URL Setup Settings")
     headers = {"Authorization": f"Bearer {settings.get_password('api_token')}"}
 
     url = f"{settings.base_url}/api/dailydatawater/read"
+    # Calin's range end is exclusive: [d, d] returns nothing, [d, d+1] returns day d
     rows = _fetch_all_pages(url, headers, {
         "lang": "en", "meterId": None, "remark": None, "createDateRange": None,
+        "currentDateRange": [str(start), str(frappe.utils.add_days(end, 1))],
         "updateDateRange": None, "orderBy": None, "searchTerm": None,
         "Company": settings.company
     }, "Meter Reading Sync Failed")
     if rows is None:
-        return
+        return 0, 0, 0
+
+    known_meters = set(frappe.get_all("Water Meter", pluck="name"))
+    existing = {
+        (r.meter, r.reading_date): r.name
+        for r in frappe.get_all(
+            "Meter Reading",
+            filters={"reading_date": ["between", [f"{start} 00:00:00", f"{end} 23:59:59"]]},
+            fields=["name", "meter", "reading_date"],
+        )
+    }
 
     created, updated, skipped = 0, 0, 0
 
     for row in rows:
         meter_id = row.get("meterId")
-        if not meter_id:
+        if not meter_id or meter_id not in known_meters or not row.get("currentDate"):
             skipped += 1
             continue
 
-        if not frappe.db.exists("Water Meter", meter_id):
-            skipped += 1
-            continue
-
-        reading_date = frappe.utils.get_datetime(row["currentDate"]) if row.get("currentDate") else None
+        reading_date = frappe.utils.get_datetime(row["currentDate"])
         updated_date = frappe.utils.get_datetime(row["updateDate"]) if row.get("updateDate") else None
 
         fields = {
@@ -234,34 +282,35 @@ def sync_all_meter_readings():
             "updated_date": updated_date
         }
 
-        existing = frappe.db.exists("Meter Reading", {"meter": meter_id, "reading_date": reading_date})
-
-        if not existing:
-            fields["doctype"] = "Meter Reading"
-            fields["meter"] = meter_id
-            fields["reading_date"] = reading_date
+        name = existing.get((meter_id, reading_date))
+        if name:
+            frappe.db.set_value("Meter Reading", name, fields, update_modified=False)
+            updated += 1
+        else:
+            fields.update({"doctype": "Meter Reading", "meter": meter_id, "reading_date": reading_date})
             doc = frappe.get_doc(fields)
             doc.insert(ignore_permissions=True)
+            existing[(meter_id, reading_date)] = doc.name
             created += 1
-        else:
-            frappe.db.set_value("Meter Reading", existing, fields)
-            updated += 1
 
     frappe.db.commit()
+    return created, updated, skipped
 
-    # Water Meter's "Last Synced" should reflect the newest reading we actually
-    # hold for that meter, not just that its account record was touched - that's
-    # what lets a stale value flag a meter as no longer reporting.
+
+def _update_last_reading():
+    """Set each Water Meter's "Last Synced" to the date of its newest real
+    reading, so a stale date flags a meter that has stopped reporting. Days
+    the meter sent -1 do not count."""
     latest_readings = frappe.db.sql("""
         SELECT meter, MAX(reading_date) AS last_reading
         FROM `tabMeter Reading`
+        WHERE cumulative_reading >= 0
         GROUP BY meter
     """, as_dict=True)
     for row in latest_readings:
         frappe.db.set_value("Water Meter", row.meter, "datetime_zrga", row.last_reading, update_modified=False)
 
     frappe.db.commit()
-    frappe.msgprint(f"Meter Reading sync complete: {created} created, {updated} updated, {skipped} skipped")
 
 
 def token_record_fields(row):
