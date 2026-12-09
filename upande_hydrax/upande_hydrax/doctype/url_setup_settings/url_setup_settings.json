@@ -12,6 +12,9 @@
   "vending_password",
   "sync_frequency",
   "water_item",
+  "remote_token_section",
+  "remote_token_protocol_id",
+  "remote_token_flag",
   "service_charge_section",
   "service_charge_company",
   "service_charge_item",
@@ -52,6 +55,23 @@
    "options": "Item"
   },
   {
+   "fieldname": "remote_token_section",
+   "fieldtype": "Section Break",
+   "label": "Send Tokens to Meters"
+  },
+  {
+   "fieldname": "remote_token_protocol_id",
+   "fieldtype": "Int",
+   "label": "Remote Token Protocol ID",
+   "description": "Calin's protocol ID for sending a token to a meter through its DCU (RemoteMeterTask/CreateTokenTask). Ask Calin for it. Empty: credit tokens are shown to staff to enter by hand."
+  },
+  {
+   "fieldname": "remote_token_flag",
+   "fieldtype": "Data",
+   "label": "Remote Token Flag",
+   "description": "The task flag Calin gives with the protocol ID, if any."
+  },
+  {
    "description": "Raised as a Sales Invoice for each customer on the 1st of every month. An M-Pesa payment clears any unpaid charge before buying water",
    "fieldname": "service_charge_section",
    "fieldtype": "Section Break",
@@ -83,7 +103,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-10-29 12:00:00.000000",
+ "modified": "2026-12-09 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "Upande Hydrax",
  "name": "URL Setup Settings",

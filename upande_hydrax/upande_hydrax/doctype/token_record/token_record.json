@@ -36,7 +36,9 @@
   "credit_column",
   "reversal_reason",
   "reversed_by",
-  "reversed_on"
+  "reversed_on",
+  "remote_task_status",
+  "remote_task_id"
  ],
  "fields": [
   {
@@ -222,12 +224,24 @@
    "fieldtype": "Datetime",
    "label": "Done On",
    "read_only": 1
+  },
+  {
+   "fieldname": "remote_task_status",
+   "fieldtype": "Small Text",
+   "label": "Sent to Meter",
+   "read_only": 1
+  },
+  {
+   "fieldname": "remote_task_id",
+   "fieldtype": "Data",
+   "label": "Calin Task ID",
+   "read_only": 1
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-09 10:00:00.000000",
+ "modified": "2026-12-09 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "Upande Hydrax",
  "name": "Token Record",
