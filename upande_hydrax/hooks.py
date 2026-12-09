@@ -323,7 +323,12 @@ override_doctype_class = {
 doc_events = {
     "Mpesa C2B Payment Register": {
         "on_submit": "upande_hydrax.upande_hydrax.vending.queue_token_vend"
-    }
+    },
+    # Water balance, quality and CIP checks on the GoodWe app's RO log
+    "RO Daily Log": {
+        "validate": "upande_hydrax.upande_hydrax.ro_log.validate",
+        "on_update": "upande_hydrax.upande_hydrax.ro_log.on_update",
+    },
 }
 
 # Safaricom's C2B validation call: reject account numbers no Water Meter has
@@ -333,5 +338,6 @@ override_whitelisted_methods = {
 
 fixtures = [
     {"doctype": "Custom HTML Block", "filters": [["name", "in", ["Upande Sensors", "Water Usage"]]]},
-    {"doctype": "Client Script", "filters": [["dt", "in", ["DCU", "Token Record", "Water Meter", "Meter Reading"]]]}
+    {"doctype": "Client Script", "filters": [["dt", "in", ["DCU", "Token Record", "Water Meter", "Meter Reading"]]]},
+    {"doctype": "Custom Field", "filters": [["dt", "=", "RO Daily Log"], ["module", "=", "Upande Hydrax"]]},
 ]

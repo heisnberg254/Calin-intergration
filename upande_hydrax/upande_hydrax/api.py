@@ -495,9 +495,17 @@ def get_energy_and_pumping(days: int = 30, site: str = None, from_date: str = No
             series[f].append(round(sum(vals), 1) if vals else None)
 
     def ratio(num, den):
-        pairs = [(n, m) for n, m in zip(series[num], series[den]) if n and m]
+        # Pair energy and water within the same site and day: only some sites
+        # have energy data, so dividing all-site sums would mix sites
+        pairs, days = [], set()
+        for d in labels:
+            for r in rows[d].values():
+                n, m = getattr(r, num), getattr(r, den)
+                if n and m:
+                    pairs.append((n, m))
+                    days.add(d)
         total = sum(m for _, m in pairs)
-        return (round(sum(n for n, _ in pairs) / total, 2) if total else None), len(pairs)
+        return (round(sum(n for n, _ in pairs) / total, 2) if total else None), len(days)
 
     per_pumped, days_pumped = ratio("used_kwh", "pumped_m3")
     per_sold, days_sold = ratio("used_kwh", "sold_m3")
