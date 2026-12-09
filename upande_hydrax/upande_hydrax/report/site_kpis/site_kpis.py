@@ -28,7 +28,7 @@ def execute(filters=None):
 
     for r in frappe.db.sql("""
         SELECT DATE(tr.created_date) AS day, tr.tariff_id, wm.site,
-            SUM(tr.total_unit) AS m3, SUM(tr.amount_paid) AS paid, COUNT(*) AS n
+            SUM(IF(IFNULL(tr.reversed_amount, 0) > 0, 0, tr.total_unit)) AS m3, SUM(tr.amount_paid - IFNULL(tr.reversed_amount, 0)) AS paid, SUM(tr.type <> 'Clear Credit') AS n
         FROM `tabToken Record` tr
         LEFT JOIN `tabWater Meter` wm ON wm.name = tr.meter
         WHERE tr.is_preview = 0 AND DATE(tr.created_date) BETWEEN %s AND %s

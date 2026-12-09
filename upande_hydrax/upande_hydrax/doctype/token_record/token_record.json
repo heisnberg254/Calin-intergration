@@ -28,7 +28,15 @@
   "sales_invoice",
   "is_preview",
   "type",
-  "remark"
+  "remark",
+  "credit_section",
+  "reversed_amount",
+  "credit_note",
+  "related_token",
+  "credit_column",
+  "reversal_reason",
+  "reversed_by",
+  "reversed_on"
  ],
  "fields": [
   {
@@ -116,7 +124,7 @@
    "fieldname": "type",
    "fieldtype": "Select",
    "label": "Type",
-   "options": "Top Up\nRepayment\nAdjustment"
+   "options": "Top Up\nRepayment\nAdjustment\nCredit Generated\nClear Credit"
   },
   {
    "fieldname": "total_unit",
@@ -162,12 +170,64 @@
    "fieldname": "remark",
    "fieldtype": "Small Text",
    "label": "Remark"
+  },
+  {
+   "fieldname": "credit_section",
+   "fieldtype": "Section Break",
+   "label": "Credit / Reversal",
+   "collapsible": 1,
+   "collapsible_depends_on": "eval:doc.reversed_amount || doc.related_token || doc.reversal_reason"
+  },
+  {
+   "fieldname": "reversed_amount",
+   "fieldtype": "Currency",
+   "label": "Refunded (KES)",
+   "read_only": 1,
+   "description": "KES of this token refunded to the customer; revenue reports count Paid minus this."
+  },
+  {
+   "fieldname": "credit_note",
+   "fieldtype": "Link",
+   "options": "Sales Invoice",
+   "label": "Credit Note (credit generated)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "related_token",
+   "fieldtype": "Link",
+   "options": "Token Record",
+   "label": "Related Token",
+   "read_only": 1,
+   "description": "The token this credit or clear was made for."
+  },
+  {
+   "fieldname": "credit_column",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "reversal_reason",
+   "fieldtype": "Small Text",
+   "label": "Reason",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reversed_by",
+   "fieldtype": "Link",
+   "options": "User",
+   "label": "Done By",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reversed_on",
+   "fieldtype": "Datetime",
+   "label": "Done On",
+   "read_only": 1
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-11-24 12:00:00.000000",
+ "modified": "2026-12-09 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Upande Hydrax",
  "name": "Token Record",

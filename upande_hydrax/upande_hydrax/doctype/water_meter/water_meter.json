@@ -53,7 +53,9 @@
   {
    "fieldname": "token_balance",
    "fieldtype": "Float",
-   "label": "Token Balance"
+   "label": "Remaining Balance (m³)",
+   "read_only": 1,
+   "description": "m³ of credit left on the meter at its newest real reading (Last Synced), from Calin's daily data."
   },
   {
    "fieldname": "dcu",
@@ -70,7 +72,9 @@
   {
    "fieldname": "cumulative_reading",
    "fieldtype": "Float",
-   "label": "Cumulative Reading"
+   "label": "Current Reading (m³)",
+   "read_only": 1,
+   "description": "Total m³ through the meter at its newest real reading (Last Synced), from Calin's daily data."
   },
   {
    "fieldname": "tariff_id",
@@ -155,7 +159,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-11-23 11:00:00.000000",
+ "modified": "2026-12-09 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Upande Hydrax",
  "name": "Water Meter",

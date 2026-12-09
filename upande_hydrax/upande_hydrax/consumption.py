@@ -53,7 +53,8 @@ def rebuild(start_date, end_date=None):
     for row in frappe.db.sql(
         """SELECT meter, DATE(created_date) AS day, SUM(total_unit) AS m3
         FROM `tabToken Record`
-        WHERE meter IS NOT NULL AND total_unit > 0 AND created_date >= %s AND DATE(created_date) <= %s
+        WHERE meter IS NOT NULL AND total_unit > 0 AND IFNULL(reversed_amount, 0) = 0
+            AND created_date >= %s AND DATE(created_date) <= %s
         GROUP BY meter, DATE(created_date)
         ORDER BY meter, day""",
         (start - timedelta(days=LOOKBACK_DAYS), end),

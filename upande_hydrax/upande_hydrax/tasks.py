@@ -298,19 +298,30 @@ def _sync_meter_readings(start, end):
 
 
 def _update_last_reading():
-    """Set each Water Meter's "Last Synced" to the date of its newest real
-    reading, so a stale date flags a meter that has stopped reporting. Days
-    the meter sent -1 do not count, and a meter that never sent a real
-    reading is left empty."""
+    """Copy each Water Meter's newest real reading onto the meter: "Last
+    Synced" (its date), "Cumulative Reading" (m³ through the meter) and
+    "Token Balance" (m³ of credit left on the meter, Calin's
+    currentRechargeBalance). Days the meter sent -1 do not count, so a stale
+    date flags a meter that has stopped reporting; a meter that never sent a
+    real reading gets an empty date and 0."""
     frappe.db.sql("""
         UPDATE `tabWater Meter` wm
         LEFT JOIN (
-            SELECT meter, MAX(reading_date) AS last_reading
-            FROM `tabMeter Reading`
-            WHERE cumulative_reading >= 0
-            GROUP BY meter
+            SELECT mr.meter, MAX(mr.reading_date) AS reading_date,
+                MAX(mr.cumulative_reading) AS cumulative_reading, MAX(mr.recharge_balance) AS recharge_balance
+            FROM `tabMeter Reading` mr
+            JOIN (
+                SELECT meter, MAX(reading_date) AS last_reading
+                FROM `tabMeter Reading`
+                WHERE cumulative_reading >= 0
+                GROUP BY meter
+            ) newest ON newest.meter = mr.meter AND newest.last_reading = mr.reading_date
+            WHERE mr.cumulative_reading >= 0
+            GROUP BY mr.meter
         ) r ON r.meter = wm.name
-        SET wm.datetime_zrga = r.last_reading
+        SET wm.datetime_zrga = r.reading_date,
+            wm.cumulative_reading = IFNULL(r.cumulative_reading, 0),
+            wm.token_balance = IF(r.recharge_balance >= 0, r.recharge_balance, 0)
     """)
     frappe.db.commit()
 

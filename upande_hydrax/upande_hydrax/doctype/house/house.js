@@ -1,5 +1,14 @@
 frappe.ui.form.on('House', {
     refresh(frm) {
+        if (!frm.is_new()) {
+            // Credits work on a meter, so send staff from the house to its meter(s)
+            frappe.db.get_list('Water Meter', { filters: { house_number: frm.doc.name }, pluck: 'name' }).then((meters) => {
+                meters.forEach((m) => {
+                    frm.add_custom_button(meters.length > 1 ? __('Meter {0}', [m]) : __('Go to meter'),
+                        () => frappe.set_route('Form', 'Water Meter', m), meters.length > 1 ? __('Meters') : null);
+                });
+            });
+        }
         setTimeout(() => {
             const field = frm.fields_dict['geolocation_dvks'];
             if (!field || !field.map) return;
