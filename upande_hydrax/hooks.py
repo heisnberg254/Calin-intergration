@@ -4,7 +4,7 @@ app_publisher = "edwin@upande.com"
 app_description = "This is for monitoring the calin water meter"
 app_email = "edwin@upande.com"
 app_license = "mit"
-app_logo_url = "/assets/upande_hydrax/images/hydrax-logo.svg"
+app_logo_url = "/assets/upande_hydrax/images/hydrax-logo-v2.svg"
 
 # Send non-GET requests for this app's endpoints as native `application/json`
 # bodies instead of form-encoded, per-key JSON-stringified values.
