@@ -306,7 +306,11 @@ def get_bought_vs_used(days: int = 30, site: str = None, house: str = None,
                        from_date: str = None, to_date: str = None):
     """Water bought (m3 loaded by tokens, on the day of purchase) against water
     used (Daily Water Consumption: metered where the meters report, estimated
-    from tokens elsewhere), per day, per site and per house."""
+    from tokens elsewhere), per day, per site and per house.
+
+    "daily" has a row per day: m3 bought, tokens, KES paid, m3 used and how many
+    houses' use was metered; for one house also its meter's reading and the
+    credit left on it that day (when the meter reported)."""
     start_date, labels = _day_labels(days, from_date, to_date)
     params = {"start": start_date, "end": labels[-1], "site": site, "house": house}
     token_cond, use_cond = "", ""
@@ -336,6 +340,7 @@ def get_bought_vs_used(days: int = 30, site: str = None, house: str = None,
     """, params, as_dict=True)
 
     bought_by_day, used_by_day = defaultdict(float), defaultdict(float)
+    day_rows = defaultdict(lambda: frappe._dict(tokens=0, paid=0.0, houses_used=0, metered=0))
     sites = defaultdict(lambda: frappe._dict(bought=0.0, used=0.0, paid=0.0, tokens=0, houses=set()))
     houses = defaultdict(lambda: frappe._dict(
         site=None, bought=0.0, used=0.0, paid=0.0, tokens=0, last_token=None, metered_days=0))
@@ -343,6 +348,9 @@ def get_bought_vs_used(days: int = 30, site: str = None, house: str = None,
     for r in bought:
         m3 = float(r.m3 or 0)
         bought_by_day[str(r.day)] += m3
+        dr = day_rows[str(r.day)]
+        dr.tokens += int(r.tokens or 0)
+        dr.paid += float(r.paid or 0)
         st = sites[r.site]
         st.bought += m3
         st.paid += float(r.paid or 0)
@@ -359,6 +367,9 @@ def get_bought_vs_used(days: int = 30, site: str = None, house: str = None,
     for r in used:
         m3 = float(r.m3 or 0)
         used_by_day[str(r.day)] += m3
+        dr = day_rows[str(r.day)]
+        dr.houses_used += 1
+        dr.metered += 1 if r.metered_days else 0
         sites[r.site].used += m3
         h = houses[r.house]
         h.site = h.site or r.site
@@ -392,12 +403,43 @@ def get_bought_vs_used(days: int = 30, site: str = None, house: str = None,
         for n in SITES + [UNASSIGNED] if n in sites
     ]
 
+    readings = {}
+    if house:
+        readings = {
+            str(r.day): r
+            for r in frappe.db.sql("""
+                SELECT DATE(mr.reading_date) AS day, MAX(mr.cumulative_reading) AS reading,
+                    MAX(mr.recharge_balance) AS balance
+                FROM `tabMeter Reading` mr
+                JOIN `tabWater Meter` wm ON wm.name = mr.meter
+                WHERE wm.house_number = %(house)s AND mr.cumulative_reading >= 0
+                    AND DATE(mr.reading_date) BETWEEN %(start)s AND %(end)s
+                GROUP BY DATE(mr.reading_date)
+            """, params, as_dict=True)
+        }
+
+    daily = []
+    for d in labels:
+        dr, rd = day_rows.get(d) or frappe._dict(tokens=0, paid=0.0, houses_used=0, metered=0), readings.get(d)
+        daily.append({
+            "day": d,
+            "bought": round(bought_by_day.get(d, 0), 3),
+            "tokens": dr.tokens,
+            "paid": round(dr.paid, 2),
+            "used": round(used_by_day.get(d, 0), 3),
+            "houses_used": dr.houses_used,
+            "metered": dr.metered,
+            "reading": float(rd.reading) if rd else None,
+            "balance": float(rd.balance) if rd and rd.balance is not None and rd.balance >= 0 else None,
+        })
+
     return {
         "labels": labels,
         "bought": [round(bought_by_day.get(d, 0), 3) for d in labels],
         "used": [round(used_by_day.get(d, 0), 3) for d in labels],
         "sites": site_rows,
         "houses": house_rows,
+        "daily": daily,
     }
 
 
