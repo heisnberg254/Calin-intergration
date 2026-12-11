@@ -18,12 +18,14 @@ class URLSetupSettings(Document):
 
 		api_token: DF.Password | None
 		base_url: DF.Data | None
+		charge_sms_template: DF.SmallText | None
 		company: DF.Data | None
 		service_charge_company: DF.Link | None
 		service_charge_item: DF.Link | None
 		service_charge_rates: DF.Table[ServiceChargeRate]
 		sync_frequency: DF.Literal[None]
 		vending_password: DF.Password | None
+		token_sms_template: DF.SmallText | None
 		water_item: DF.Link | None
 	# end: auto-generated types
 

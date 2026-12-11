@@ -20,6 +20,21 @@ INVOICE_ERROR_TITLE = "Water Sale Not Invoiced"
 
 # Safaricom hides the payer's number in C2B callbacks behind a SHA-256 hex digest
 HASHED_MSISDN = re.compile(r"^[0-9a-f]{64}$", re.IGNORECASE)
+# Customer SMS wording; staff change it under URL Setup Settings > SMS Wording.
+# These are used when the setting is empty or can't be rendered.
+DEFAULT_TOKEN_SMS = (
+    "Token: {{ token }}\n"
+    "House: {{ house }}\n"
+    "Amount paid: {{ amount_paid }}\n"
+    "Units: {{ units }}\n"
+    "Outstanding debt: {{ debt }}"
+)
+DEFAULT_CHARGE_SMS = (
+    "Hydrax Water: KES {{ amount_paid }} received for house {{ house }} and applied to your monthly "
+    "service charge, so no water was bought this time. "
+    "{% if still_owed %}KES {{ still_owed }} is still owed. {% endif %}M-Pesa ref {{ mpesa_ref }}."
+)
+
 # Africa's Talking per-recipient codes meaning the message was accepted:
 # 100 Processed, 101 Sent, 102 Queued
 AT_ACCEPTED = {100, 101, 102}
@@ -257,14 +272,17 @@ def _log_vend_error(c2b, message):
 
 
 def _send_token_sms(c2b, token_record, calin):
-    # Calin's closing balance is the debt left on the meter after this sale
-    msg = (
-        f"Token: {token_record.token or 'none'}\n"
-        f"Customer: {token_record.customer_name or c2b.customer}\n"
-        f"Amount paid: {_amount(c2b.transamount)}\n"
-        f"Units: {_amount(token_record.total_unit)}\n"
-        f"Outstanding debt: {_amount(token_record.closing_balance)}"
-    )
+    msg = _sms_text("token_sms_template", DEFAULT_TOKEN_SMS, {
+        "token": token_record.token or "none",
+        "house": token_record.house or token_record.customer_id or c2b.billrefnumber,
+        "customer_name": token_record.customer_name or c2b.customer,
+        "meter": token_record.meter,
+        "amount_paid": _amount(c2b.transamount),
+        "units": _amount(token_record.total_unit),
+        # Calin's closing balance is the debt left on the meter after this sale
+        "debt": _amount(token_record.closing_balance),
+        "mpesa_ref": c2b.transid,
+    })
     if _sms_payer(c2b, msg):
         return
 
@@ -282,6 +300,22 @@ def _send_token_sms(c2b, token_record, calin):
     send_sms([phone], msg, success_msg=False)
 
 
+def _sms_text(fieldname, default, context):
+    """A customer SMS from its template in URL Setup Settings (Jinja, e.g.
+    {{ house }}), or the default when the setting is empty. A template staff
+    broke falls back to the default, so a typo never stops a token SMS."""
+    template = (frappe.db.get_single_value("URL Setup Settings", fieldname) or "").strip() or default
+    try:
+        return frappe.render_template(template, context).strip()
+    except Exception:
+        frappe.log_error(
+            f"URL Setup Settings {fieldname} could not be used, so the default wording was sent\n"
+            f"{frappe.get_traceback()}",
+            SMS_ERROR_TITLE,
+        )
+        return frappe.render_template(default, context).strip()
+
+
 def _amount(value):
     """100 rather than 100.0, but 0.1 and 12.5 as they are."""
     return f"{flt(value):,.2f}".rstrip("0").rstrip(".")
@@ -289,15 +323,18 @@ def _amount(value):
 
 def _send_charge_only_sms(c2b, meter_id, settings, calin):
     still_owed = outstanding_service_charge(c2b.customer, settings.service_charge_item)
-    owed_note = f"KES {still_owed} is still owed. " if still_owed > 0 else ""
-    msg = (
-        f"Hydrax Water: KES {c2b.transamount} received for meter {meter_id} and applied to your monthly "
-        f"service charge, so no water was bought this time. {owed_note}M-Pesa ref {c2b.transid}."
-    )
+    calin_customer_id, house = frappe.db.get_value("Water Meter", meter_id, ["calin_customer_id", "house_number"])
+    msg = _sms_text("charge_sms_template", DEFAULT_CHARGE_SMS, {
+        "house": house or calin_customer_id or c2b.billrefnumber,
+        "customer_name": c2b.customer,
+        "meter": meter_id,
+        "amount_paid": _amount(c2b.transamount),
+        "still_owed": _amount(still_owed) if still_owed > 0 else "",
+        "mpesa_ref": c2b.transid,
+    })
     if _sms_payer(c2b, msg):
         return
 
-    calin_customer_id = frappe.db.get_value("Water Meter", meter_id, "calin_customer_id")
     phone = _customer_phone(c2b, calin_customer_id, calin)
     if not phone:
         return

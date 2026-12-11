@@ -551,6 +551,9 @@ def get_energy_and_pumping(days: int = 30, site: str = None, from_date: str = No
 
     per_pumped, days_pumped = ratio("used_kwh", "pumped_m3")
     per_sold, days_sold = ratio("used_kwh", "sold_m3")
+    # Water efficiency: m³ sold for every m³ pumped, on the days a site logged
+    # its borehole meter
+    sold_per_pumped, days_sold_pumped = ratio("sold_m3", "pumped_m3")
     return {
         "labels": labels,
         **series,
@@ -559,6 +562,8 @@ def get_energy_and_pumping(days: int = 30, site: str = None, from_date: str = No
         "days_with_kwh_and_pumped": days_pumped,
         "kwh_per_m3_sold": per_sold,
         "days_with_kwh_and_sold": days_sold,
+        "sold_per_pumped_pct": round(sold_per_pumped * 100, 1) if sold_per_pumped is not None else None,
+        "days_with_sold_and_pumped": days_sold_pumped,
     }
 
 

@@ -15,6 +15,9 @@
   "remote_token_section",
   "remote_token_protocol_id",
   "remote_token_flag",
+  "sms_section",
+  "token_sms_template",
+  "charge_sms_template",
   "service_charge_section",
   "service_charge_company",
   "service_charge_item",
@@ -79,6 +82,24 @@
    "description": "The task flag Calin gives with the protocol ID, if any."
   },
   {
+   "fieldname": "sms_section",
+   "fieldtype": "Section Break",
+   "label": "SMS Wording",
+   "description": "What customers receive. Write the text as you want it and put a placeholder in double braces where Hydrax fills in a value, e.g. House: {{ house }}. Placeholders: {{ token }}, {{ house }}, {{ customer_name }}, {{ meter }}, {{ amount_paid }}, {{ units }}, {{ debt }}, {{ mpesa_ref }}; in the service-charge message also {{ still_owed }}. Leave a box empty to use the standard wording. Staff alerts are edited in Notification > M-Pesa Payment Failed."
+  },
+  {
+   "fieldname": "token_sms_template",
+   "fieldtype": "Small Text",
+   "label": "Token SMS",
+   "description": "Sent with every token bought by M-Pesa."
+  },
+  {
+   "fieldname": "charge_sms_template",
+   "fieldtype": "Small Text",
+   "label": "Service Charge Only SMS",
+   "description": "Sent when a payment only covered the monthly service charge, so no water was bought."
+  },
+  {
    "description": "Raised as a Sales Invoice for each customer on the 1st of every month. An M-Pesa payment clears any unpaid charge before buying water",
    "fieldname": "service_charge_section",
    "fieldtype": "Section Break",
@@ -110,7 +131,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-11 10:00:00.000000",
+ "modified": "2026-12-11 14:00:00.000000",
  "modified_by": "Administrator",
  "module": "Upande Hydrax",
  "name": "URL Setup Settings",
