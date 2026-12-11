@@ -1,8 +1,9 @@
 import frappe
-import requests
+
+from upande_hydrax.upande_hydrax.calin import WATER, CalinClient, enabled_servers
 
 
-def _fetch_all_pages(url, headers, base_body, log_title, page_size=500):
+def _fetch_all_pages(calin, path, base_body, log_title, page_size=500):
     """POST to a Calin `/read` endpoint, following pageNumber until every row
     reported in result.total has been collected. Returns None (after logging
     and notifying) if the API reports a non-zero code on any page."""
@@ -11,12 +12,11 @@ def _fetch_all_pages(url, headers, base_body, log_title, page_size=500):
 
     while True:
         body = {**base_body, "pageNumber": page_number, "pageSize": page_size}
-        response = requests.post(url, json=body, headers=headers, timeout=30)
-        payload = response.json()
+        payload = calin.post(path, body, timeout=30)
 
         if payload.get("code") != 0:
-            frappe.log_error(payload, log_title)
-            frappe.msgprint(f"Sync failed: {payload.get('reason')}")
+            frappe.log_error(f"Calin Server {calin.name}: {payload}", log_title)
+            frappe.msgprint(f"Sync from {calin.name} failed: {payload.get('reason')}")
             return None
 
         page_rows = payload["result"]["data"]
@@ -30,16 +30,42 @@ def _fetch_all_pages(url, headers, base_body, log_title, page_size=500):
     return rows
 
 
+def _servers(api_type=None):
+    """A client per enabled Calin Server (only those of api_type, if given)."""
+    clients = [CalinClient(name) for name in enabled_servers()]
+    return [c for c in clients if not api_type or c.api_type == api_type]
+
+
+def _each_server(job, log_title, api_type=None):
+    """Run job(client) for every enabled server; one server failing (down,
+    bad password) is logged and never stops the others."""
+    for calin in _servers(api_type):
+        try:
+            job(calin)
+        except Exception:
+            frappe.db.rollback()
+            frappe.log_error(f"Calin Server {calin.name}\n{frappe.get_traceback()}", log_title)
+
+
+@frappe.whitelist()
+def sync_server(server: str):
+    """Pull one server's meters and tokens now (the Calin Server form's button)."""
+    frappe.only_for("System Manager")
+    calin = CalinClient(server)
+    _sync_water_meters(calin)
+    _sync_token_records(calin)
+
+
 @frappe.whitelist()
 def sync_all_dcus():
-    settings = frappe.get_single("URL Setup Settings")
-    headers = {"Authorization": f"Bearer {settings.get_password('api_token')}"}
+    _each_server(_sync_dcus, "DCU Sync Failed", api_type=WATER)
 
-    loc_url = f"{settings.base_url}/api/concentrator/read"
-    loc_rows = _fetch_all_pages(loc_url, headers, {
+
+def _sync_dcus(calin):
+    loc_rows = _fetch_all_pages(calin, "/api/concentrator/read", {
         "concentratorId": None, "name": None, "lat": None, "lng": None, "remark": None,
         "createDateRange": None, "updateDateRange": None, "orderBy": "concentratorId asc",
-        "searchTerm": None, "Company": settings.company
+        "searchTerm": None, **calin.company("Company")
     }, "DCU Location Fetch Failed")
     if loc_rows is None:
         return
@@ -52,10 +78,9 @@ def sync_all_dcus():
             "longitude": row.get("lng")
         }
 
-    status_url = f"{settings.base_url}/api/concentratorOnlineStatus/read"
-    status_rows = _fetch_all_pages(status_url, headers, {
+    status_rows = _fetch_all_pages(calin, "/api/concentratorOnlineStatus/read", {
         "lang": "en", "concentratorId": None, "status": None, "remark": None,
-        "orderBy": "concentratorId asc", "searchTerm": None, "Company": settings.company
+        "orderBy": "concentratorId asc", "searchTerm": None, **calin.company("Company")
     }, "DCU Status Fetch Failed")
     if status_rows is None:
         return
@@ -106,7 +131,7 @@ def sync_all_dcus():
             updated += 1
 
     frappe.db.commit()
-    frappe.msgprint(f"DCU sync complete: {created} created, {updated} updated")
+    frappe.msgprint(f"DCU sync from {calin.name}: {created} created, {updated} updated")
 
 
 def ensure_house(customer_id, site=None):
@@ -131,16 +156,39 @@ def ensure_house(customer_id, site=None):
     return house.name
 
 
+def ensure_customer(customer_id):
+    """Make sure an ERPNext Customer named after the Calin customer ID exists.
+    The paybill account number is that ID, and frappe_mpsa_payments only
+    submits (and so only vends for) a payment whose account names a Customer.
+    New ones match the 2026-10-27 import: Individual type and group."""
+    customer_id = (customer_id or "").strip()
+    if not customer_id or frappe.db.exists("Customer", customer_id) or frappe.db.exists(
+        "Customer", {"customer_name": customer_id}
+    ):
+        return
+
+    group = "Individual" if frappe.db.exists("Customer Group", "Individual") else (
+        frappe.db.get_single_value("Selling Settings", "customer_group")
+    )
+    customer = frappe.new_doc("Customer")
+    customer.customer_name = customer_id
+    customer.customer_type = "Individual"
+    customer.customer_group = group
+    # Named by the ID whatever the site's naming setting, so the paybill
+    # account number finds it
+    customer.insert(ignore_permissions=True, set_name=customer_id)
+
+
 @frappe.whitelist()
 def sync_all_water_meters():
-    settings = frappe.get_single("URL Setup Settings")
-    headers = {"Authorization": f"Bearer {settings.get_password('api_token')}"}
+    _each_server(_sync_water_meters, "Water Meter Sync Failed")
 
-    url = f"{settings.base_url}/api/account/read"
-    rows = _fetch_all_pages(url, headers, {
+
+def _sync_water_meters(calin):
+    rows = _fetch_all_pages(calin, calin.paths["accounts"], {
         "customerId": None, "meterId": None, "tariffId": None, "remark": None,
         "createDateRange": None, "updateDateRange": None, "orderBy": "customerId asc",
-        "searchTerm": None, "Company": settings.company
+        "searchTerm": None, **calin.company("Company")
     }, "Water Meter Sync Failed")
     if rows is None:
         return
@@ -158,13 +206,15 @@ def sync_all_water_meters():
         updated_date = frappe.utils.get_datetime(row["updateDate"]) if row.get("updateDate") else None
         created_date = frappe.utils.get_datetime(row["createDate"]) if row.get("createDate") else None
 
+        site = row.get("site") or calin.server.default_site
         fields = {
+            "calin_server": calin.name,
             "calin_customer_id": row.get("customerId"),
             "customer_name": row.get("customerName"),
             "tariff_id": row.get("tariffId"),
             "meter_type": row.get("meterType"),
             "protocol_version": row.get("protocolVersion"),
-            "site": row.get("site"),
+            "site": site,
             "remark": row.get("remark"),
             "updated_date": updated_date,
             "created_date": created_date,
@@ -172,11 +222,12 @@ def sync_all_water_meters():
         }
 
         exists = frappe.db.exists("Water Meter", meter_id)
+        ensure_customer(row.get("customerId"))
 
         # Staff look meters up by house (VV034, Yamin26), which is the Calin
         # customer ID; keep a house someone assigned by hand
         if not (exists and frappe.db.get_value("Water Meter", meter_id, "house_number")):
-            fields["house_number"] = ensure_house(row.get("customerId"), row.get("site"))
+            fields["house_number"] = ensure_house(row.get("customerId"), site)
 
         if not exists:
             fields["doctype"] = "Water Meter"
@@ -189,7 +240,7 @@ def sync_all_water_meters():
             updated += 1
 
     frappe.db.commit()
-    frappe.msgprint(f"Water Meter sync complete: {created} created, {updated} updated")
+    frappe.msgprint(f"Water Meter sync from {calin.name}: {created} created, {updated} updated")
 
 
 # Calin writes a day's reading the next day or later, so each hourly run
@@ -233,19 +284,19 @@ def backfill_meter_readings(start_date, end_date=None):
 def _sync_meter_readings(start, end):
     """Fetch Calin's daily readings for start..end (both inclusive) and save one
     Meter Reading per meter per day, updating rows that already exist. A reading
-    of -1 means the meter did not report that day; it is kept as Calin sent it."""
-    settings = frappe.get_single("URL Setup Settings")
-    headers = {"Authorization": f"Bearer {settings.get_password('api_token')}"}
-
-    url = f"{settings.base_url}/api/dailydatawater/read"
-    # Calin's range end is exclusive: [d, d] returns nothing, [d, d+1] returns day d
-    rows = _fetch_all_pages(url, headers, {
-        "lang": "en", "meterId": None, "remark": None, "createDateRange": None,
-        "currentDateRange": [str(start), str(frappe.utils.add_days(end, 1))],
-        "updateDateRange": None, "orderBy": None, "searchTerm": None,
-        "Company": settings.company
-    }, "Meter Reading Sync Failed")
-    if rows is None:
+    of -1 means the meter did not report that day; it is kept as Calin sent it.
+    Only the Calin Water system keeps daily readings."""
+    rows = []
+    for calin in _servers(WATER):
+        # Calin's range end is exclusive: [d, d] returns nothing, [d, d+1] returns day d
+        server_rows = _fetch_all_pages(calin, "/api/dailydatawater/read", {
+            "lang": "en", "meterId": None, "remark": None, "createDateRange": None,
+            "currentDateRange": [str(start), str(frappe.utils.add_days(end, 1))],
+            "updateDateRange": None, "orderBy": None, "searchTerm": None,
+            **calin.company("Company")
+        }, "Meter Reading Sync Failed")
+        rows.extend(server_rows or [])
+    if not rows:
         return 0, 0, 0
 
     known_meters = set(frappe.get_all("Water Meter", pluck="name"))
@@ -352,26 +403,30 @@ def token_record_fields(row):
 
 @frappe.whitelist()
 def sync_all_token_records():
-    settings = frappe.get_single("URL Setup Settings")
-    headers = {"Authorization": f"Bearer {settings.get_password('api_token')}"}
+    _each_server(_sync_token_records, "Token Record Sync Failed")
 
-    url = f"{settings.base_url}/api/token/creditWaterTokenRecord/read"
-    rows = _fetch_all_pages(url, headers, {
-        "receiptId": None, "status": True, "customerId": None, "customerName": None,
+
+def _sync_token_records(calin):
+    from upande_hydrax.upande_hydrax.calin import water_shape
+
+    body = {
+        "receiptId": None, "customerId": None, "customerName": None,
         "meterId": None, "meterType": None, "tariffId": None, "remark": None, "token": None,
         "createDateRange": None, "updateDateRange": None, "orderBy": "receiptId desc",
-        "searchTerm": None, "Company": settings.company
-    }, "Token Record Sync Failed")
+        "searchTerm": None, **calin.company("Company")
+    }
+    if calin.is_water:
+        body["status"] = True
+    rows = _fetch_all_pages(calin, calin.paths["records"], body, "Token Record Sync Failed")
     if rows is None:
         return
 
     created, updated, skipped = 0, 0, 0
 
     for row in rows:
-        receipt_id = str(row.get("receiptId"))
         meter_id = row.get("meterId")
 
-        if not receipt_id or not meter_id:
+        if not row.get("receiptId") or not meter_id:
             skipped += 1
             continue
 
@@ -379,11 +434,13 @@ def sync_all_token_records():
             skipped += 1
             continue
 
-        fields = token_record_fields(row)
+        receipt_id = calin.record_name(row["receiptId"])
+        fields = token_record_fields(water_shape(row))
 
         if not frappe.db.exists("Token Record", receipt_id):
             fields["doctype"] = "Token Record"
             fields["receipt_id"] = receipt_id
+            fields["calin_server"] = calin.name
             fields["meter"] = meter_id
             doc = frappe.get_doc(fields)
             doc.insert(ignore_permissions=True)
@@ -393,4 +450,4 @@ def sync_all_token_records():
             continue
 
     frappe.db.commit()
-    frappe.msgprint(f"Token Record sync complete: {created} created, {updated} updated, {skipped} skipped")
+    frappe.msgprint(f"Token Record sync from {calin.name}: {created} created, {updated} updated, {skipped} skipped")

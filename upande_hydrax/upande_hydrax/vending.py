@@ -10,6 +10,7 @@ from frappe_mpsa_payments.frappe_mpsa_payments.api.payment_entry import (
 )
 
 from upande_hydrax.upande_hydrax.billing import outstanding_service_charge
+from upande_hydrax.upande_hydrax.calin import CalinError, client_for_meter
 from upande_hydrax.upande_hydrax.tasks import token_record_fields
 
 # Error Log titles; the "M-Pesa Payment Failed" Notification alerts staff on these
@@ -78,34 +79,32 @@ def vend_token(c2b_name):
         return
 
     settings = frappe.get_single("URL Setup Settings")
-    vending_password = settings.get_password("vending_password", raise_exception=False)
-    if not vending_password:
-        _log_vend_error(c2b, "Vending Authorization Password is not set in URL Setup Settings")
-        return
 
-    headers = {"Authorization": f"Bearer {settings.get_password('api_token')}"}
+    # The meter's own Calin server: each site's meters can live on a different one
+    try:
+        calin = client_for_meter(meter_id)
+    except CalinError as e:
+        _log_vend_error(c2b, str(e))
+        return
+    if not calin.server.enabled:
+        _log_vend_error(c2b, f"Calin Server {calin.name} is disabled; nothing was issued")
+        return
+    if not calin.vending_password():
+        _log_vend_error(c2b, f"Vending Authorization Password is not set on Calin Server {calin.name}")
+        return
 
     # Any unpaid service charge comes out of the payment before water is bought
     water_amount = _water_amount(c2b)
     if water_amount <= 0:
-        _send_charge_only_sms(c2b, meter_id, settings, headers)
+        _send_charge_only_sms(c2b, meter_id, settings, calin)
         return
-
-    url = f"{settings.base_url}/API/Token/CreditWaterToken/Generate"
-    body = {
-        "meterId": meter_id,
-        "amount": water_amount,
-        "isVendByTotalPaid": True,
-        "isPreview": True,
-        "company": settings.company,
-    }
 
     # Preview first: Calin applies the meter's tariff and any debt repayment and
     # says how much water the payment buys, without issuing anything. Vending by
     # the amount paid (not by units) keeps the token in line with the money,
     # since vending by units makes Calin add debt on top.
     try:
-        preview = requests.post(url, json=body, headers=headers, timeout=60).json()
+        preview = calin.credit_token(meter_id, water_amount, preview=True)
     except Exception:
         _log_vend_error(c2b, f"Calin preview failed; nothing was issued, safe to retry\n{frappe.get_traceback()}")
         return
@@ -114,12 +113,10 @@ def vend_token(c2b_name):
         _log_vend_error(c2b, f"Calin preview refused; nothing was issued: {preview}")
         return
 
-    unit_price = _tariff_price(preview["result"].get("tariffId"), settings, headers)
+    unit_price = calin.tariff_price(preview["result"].get("tariffId"))
 
-    body.update({"isPreview": False, "authorizationPassword": vending_password})
     try:
-        response = requests.post(url, json=body, headers=headers, timeout=60)
-        payload = response.json()
+        payload = calin.credit_token(meter_id, water_amount, preview=False)
     except Exception:
         # The request may still have reached Calin, so never auto-retry here:
         # staff must check Calin before vending again
@@ -137,11 +134,12 @@ def vend_token(c2b_name):
     try:
         # Calin's generate reply carries receiptId 0; the real receipt number is
         # only on the stored record, and Token Records are named by it
-        receipt_id = row.get("receiptId") or _find_receipt_id(meter_id, row, settings, headers)
+        receipt_id = row.get("receiptId") or calin.find_receipt_id(meter_id, row)
         fields = token_record_fields(row)
         fields.update({
             "doctype": "Token Record",
-            "receipt_id": str(receipt_id),
+            "receipt_id": calin.record_name(receipt_id),
+            "calin_server": calin.name,
             "meter": meter_id,
             "mpesa_receipt_number": c2b.transid,
             "type": "Top Up",
@@ -159,7 +157,7 @@ def vend_token(c2b_name):
         return
 
     _invoice_water(c2b, token_record, water_amount, settings)
-    _send_token_sms(c2b, token_record, settings, headers)
+    _send_token_sms(c2b, token_record, calin)
     return token_record.name
 
 
@@ -224,45 +222,6 @@ def _water_amount(c2b):
     return c2b.transamount if unallocated is None else unallocated
 
 
-def _find_receipt_id(meter_id, row, settings, headers):
-    """Look up Calin's receipt number for a sale it has just recorded, matching
-    the meter's newest records on token (or, for a sale with no token, on time
-    and amount). Raises if it can't be found, so the sale is logged for staff
-    rather than saved under a made-up number."""
-    response = requests.post(
-        f"{settings.base_url}/API/Token/CreditWaterTokenRecord/Read",
-        json={"meterId": meter_id, "status": True, "orderBy": "receiptId desc",
-            "pageNumber": 1, "pageSize": 10, "company": settings.company},
-        headers=headers,
-        timeout=30,
-    )
-    for record in response.json()["result"]["data"]:
-        if row.get("token"):
-            if record.get("token") == row["token"]:
-                return record["receiptId"]
-        elif record.get("createDate") == row.get("createDate") and record.get("totalPaid") == row.get("totalPaid"):
-            return record["receiptId"]
-
-    raise LookupError(f"No Calin record for meter {meter_id} matches the sale just made")
-
-
-def _tariff_price(tariff_id, settings, headers):
-    """Price per unit of water for a Calin tariff, for the record; None if Calin
-    can't say, which never stops a vend."""
-    try:
-        response = requests.post(
-            f"{settings.base_url}/API/Tariff/Read",
-            json={"tariffId": tariff_id, "pageNumber": 1, "pageSize": 1, "company": settings.company},
-            headers=headers,
-            timeout=30,
-        )
-        rows = response.json()["result"]["data"]
-    except Exception:
-        return None
-
-    return rows[0].get("price") if rows else None
-
-
 def meters_for_account(bill_ref):
     """Return the active Water Meters whose Calin customer ID is the paybill account
     number, ignoring case and spaces ("upande 1" finds "Upande1")."""
@@ -300,7 +259,7 @@ def _log_vend_error(c2b, message):
     )
 
 
-def _send_token_sms(c2b, token_record, settings, headers):
+def _send_token_sms(c2b, token_record, calin):
     # Calin's closing balance is the debt left on the meter after this sale
     msg = (
         f"Token: {token_record.token or 'none'}\n"
@@ -312,7 +271,7 @@ def _send_token_sms(c2b, token_record, settings, headers):
     if _sms_payer(c2b, msg):
         return
 
-    phone = _customer_phone(c2b, token_record.customer_id, settings, headers)
+    phone = _customer_phone(c2b, token_record.customer_id, calin)
     if not phone:
         # Only worth chasing when there is a token the customer needs to enter
         if token_record.token:
@@ -331,7 +290,7 @@ def _amount(value):
     return f"{flt(value):,.2f}".rstrip("0").rstrip(".")
 
 
-def _send_charge_only_sms(c2b, meter_id, settings, headers):
+def _send_charge_only_sms(c2b, meter_id, settings, calin):
     still_owed = outstanding_service_charge(c2b.customer, settings.service_charge_item)
     owed_note = f"KES {still_owed} is still owed. " if still_owed > 0 else ""
     msg = (
@@ -342,7 +301,7 @@ def _send_charge_only_sms(c2b, meter_id, settings, headers):
         return
 
     calin_customer_id = frappe.db.get_value("Water Meter", meter_id, "calin_customer_id")
-    phone = _customer_phone(c2b, calin_customer_id, settings, headers)
+    phone = _customer_phone(c2b, calin_customer_id, calin)
     if not phone:
         return
 
@@ -470,7 +429,7 @@ def _sms_hashed_number(c2b, msisdn, msg):
     return True
 
 
-def _customer_phone(c2b, calin_customer_id, settings, headers):
+def _customer_phone(c2b, calin_customer_id, calin):
     """Fallback for when the payer's number isn't known: the phone on
     one of the Customer's Contacts, then the Customer itself, falling back to the one held in
     Calin. The Contact comes first because the Customer's mobile_no is only a copy
@@ -481,18 +440,7 @@ def _customer_phone(c2b, calin_customer_id, settings, headers):
         if phone:
             return phone
 
-    try:
-        response = requests.post(
-            f"{settings.base_url}/API/Customer/Read",
-            json={"customerId": calin_customer_id, "pageNumber": 1, "pageSize": 1, "company": settings.company},
-            headers=headers,
-            timeout=30,
-        )
-        rows = response.json()["result"]["data"]
-    except Exception:
-        return None
-
-    return rows[0].get("phone") if rows else None
+    return calin.customer_phone(calin_customer_id)
 
 
 def _contact_phone(customer):

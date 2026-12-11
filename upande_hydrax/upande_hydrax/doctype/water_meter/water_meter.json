@@ -16,6 +16,7 @@
   "token_balance",
   "dcu",
   "site",
+  "calin_server",
   "datetime_zrga",
   "calin_customer_id",
   "meter_type",
@@ -31,6 +32,15 @@
   "longitude"
  ],
  "fields": [
+  {
+   "fieldname": "calin_server",
+   "fieldtype": "Link",
+   "label": "Calin Server",
+   "options": "Calin Server",
+   "read_only": 1,
+   "in_standard_filter": 1,
+   "description": "The Calin system this meter lives on; set by the meter sync. Tokens for this meter are bought there."
+  },
   {
    "fieldname": "meter_id",
    "fieldtype": "Data",
@@ -159,7 +169,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-09 10:00:00.000000",
+ "modified": "2026-12-11 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Upande Hydrax",
  "name": "Water Meter",

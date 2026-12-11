@@ -7,7 +7,8 @@ group by the name returned here."""
 VALLEY_VIEW = "Valley View"
 YAMIN = "Yamin"
 MAVOKO = "Mavoko"
-SITES = [VALLEY_VIEW, YAMIN, MAVOKO]
+PARADISE_PARK = "Paradise Park"
+SITES = [VALLEY_VIEW, YAMIN, MAVOKO, PARADISE_PARK]
 UNASSIGNED = "Unassigned"
 
 
@@ -15,6 +16,8 @@ _PREFIXES = (
     (VALLEY_VIEW, ("vv", "valleyview", "vallleyview")),
     (YAMIN, ("yamin",)),
     (MAVOKO, ("mavoko",)),
+    # Its Calin tariff is spelled Parandise1
+    (PARADISE_PARK, ("paradise", "parandise")),
 )
 
 

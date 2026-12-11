@@ -15,6 +15,7 @@
   "created_date",
   "updated_dat",
   "receipt_id",
+  "calin_server",
   "amount_paid",
   "token",
   "total_unit",
@@ -41,6 +42,15 @@
   "remote_task_id"
  ],
  "fields": [
+  {
+   "fieldname": "calin_server",
+   "fieldtype": "Link",
+   "label": "Calin Server",
+   "options": "Calin Server",
+   "read_only": 1,
+   "in_standard_filter": 1,
+   "description": "The Calin system that issued this token."
+  },
   {
    "fieldname": "meter",
    "fieldtype": "Link",
@@ -241,7 +251,7 @@
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-12-09 15:00:00.000000",
+ "modified": "2026-12-11 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Upande Hydrax",
  "name": "Token Record",

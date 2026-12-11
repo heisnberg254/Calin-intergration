@@ -18,7 +18,7 @@ frappe.query_reports["Site KPIs"] = {
 			fieldname: "site",
 			label: __("Site"),
 			fieldtype: "Select",
-			options: ["", "Valley View", "Yamin", "Mavoko", "Unassigned"],
+			options: ["", "Valley View", "Yamin", "Mavoko", "Paradise Park", "Unassigned"],
 		},
 		{
 			fieldname: "group_by",

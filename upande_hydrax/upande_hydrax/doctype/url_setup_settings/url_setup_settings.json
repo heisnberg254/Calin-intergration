@@ -23,22 +23,26 @@
  "fields": [
   {
    "fieldname": "company",
+   "hidden": 1,
    "fieldtype": "Data",
    "label": "Company"
   },
   {
    "fieldname": "base_url",
+   "hidden": 1,
    "fieldtype": "Data",
    "label": "Base URL"
   },
   {
    "fieldname": "api_token",
+   "hidden": 1,
    "fieldtype": "Password",
    "label": "API Token"
   },
   {
    "description": "Calin authorization password required to issue (vend) water tokens",
    "fieldname": "vending_password",
+   "hidden": 1,
    "fieldtype": "Password",
    "label": "Vending Authorization Password"
   },
@@ -56,17 +60,20 @@
   },
   {
    "fieldname": "remote_token_section",
+   "hidden": 1,
    "fieldtype": "Section Break",
    "label": "Send Tokens to Meters"
   },
   {
    "fieldname": "remote_token_protocol_id",
+   "hidden": 1,
    "fieldtype": "Int",
    "label": "Remote Token Protocol ID",
    "description": "Calin's protocol ID for sending a token to a meter through its DCU (RemoteMeterTask/CreateTokenTask). Ask Calin for it. Empty: credit tokens are shown to staff to enter by hand."
   },
   {
    "fieldname": "remote_token_flag",
+   "hidden": 1,
    "fieldtype": "Data",
    "label": "Remote Token Flag",
    "description": "The task flag Calin gives with the protocol ID, if any."
@@ -103,7 +110,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-09 15:00:00.000000",
+ "modified": "2026-12-11 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Upande Hydrax",
  "name": "URL Setup Settings",

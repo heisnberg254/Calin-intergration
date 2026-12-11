@@ -18,7 +18,7 @@ frappe.query_reports["House Consumption"] = {
 			fieldname: "site",
 			label: __("Site"),
 			fieldtype: "Select",
-			options: ["", "Valley View", "Yamin", "Mavoko", "Unassigned"],
+			options: ["", "Valley View", "Yamin", "Mavoko", "Paradise Park", "Unassigned"],
 		},
 		{
 			fieldname: "house",
