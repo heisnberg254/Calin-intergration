@@ -109,10 +109,13 @@ def get_dashboard_summary(site: str = None):
     online_dcu = sum(1 for d in dcus if d.status == "Online")
 
     today = frappe.utils.nowdate()
+    now = frappe.utils.now_datetime()
     params = {
         "today": today,
         "yesterday": frappe.utils.add_days(today, -1),
         "month_start": frappe.utils.get_first_day(today),
+        # Revenue so far today is compared with yesterday up to the same time
+        "same_time_yesterday": frappe.utils.add_days(now, -1),
         "site": site,
     }
     meter_cond = f" AND {METER_SITE} = %(site)s" if site else ""
@@ -133,6 +136,19 @@ def get_dashboard_summary(site: str = None):
         WHERE dwc.date = %(today)s {use_cond}
     """, params)[0][0] or 0
 
+    consumption_yesterday = frappe.db.sql(f"""
+        SELECT SUM(dwc.daily_consumption) FROM `tabDaily Water Consumption` dwc
+        LEFT JOIN `tabWater Meter` wm ON wm.name = dwc.meter_id
+        WHERE dwc.date = %(yesterday)s {use_cond}
+    """, params)[0][0] or 0
+
+    revenue_same_time_yesterday = frappe.db.sql(f"""
+        SELECT SUM(tr.amount_paid - IFNULL(tr.reversed_amount, 0))
+        FROM `tabToken Record` tr
+        LEFT JOIN `tabWater Meter` wm ON wm.name = tr.meter
+        WHERE DATE(tr.created_date) = %(yesterday)s AND tr.created_date <= %(same_time_yesterday)s {token_cond}
+    """, params)[0][0] or 0
+
     revenue_today, revenue_month = frappe.db.sql(f"""
         SELECT SUM(IF(DATE(tr.created_date) = %(today)s, (tr.amount_paid - IFNULL(tr.reversed_amount, 0)), 0)), SUM((tr.amount_paid - IFNULL(tr.reversed_amount, 0)))
         FROM `tabToken Record` tr
@@ -148,6 +164,8 @@ def get_dashboard_summary(site: str = None):
         "faulty_meters": sum(1 for m in meters if m.status == "Faulty"),
         "active_meters": active_meters,
         "total_consumption_today": round(total_consumption_today, 1),
+        "consumption_yesterday": round(consumption_yesterday, 1),
+        "revenue_same_time_yesterday": round(revenue_same_time_yesterday, 2),
         "revenue_today": round(revenue_today or 0, 2),
         "revenue_month": round(revenue_month or 0, 2)
     }
@@ -590,3 +608,82 @@ def get_meter_balances(site: str = None):
         "balance_m3": round(sum(r.token_balance or 0 for r in reported), 1),
         "balance_m3_reporting_now": round(sum(r.token_balance or 0 for r in recent), 1),
     }
+
+
+@frappe.whitelist()
+def get_inactive_houses(site: str = None, days: int = 14, limit: int = 200):
+    """Houses whose meter hasn't had a paid token in `days` days, the ones that
+    stopped most recently first. Without meter readings this is the best sign
+    of a problem: a house that stops buying may have a fault, a leak or a
+    bypass, or be empty. Houses that never bought are counted apart."""
+    days = int(days)
+    params = {"cutoff": frappe.utils.add_days(frappe.utils.nowdate(), -days), "site": site, "limit": int(limit)}
+    site_cond = f" AND {METER_SITE} = %(site)s" if site else ""
+    rows = frappe.db.sql(f"""
+        SELECT wm.name AS meter, IFNULL(wm.house_number, wm.calin_customer_id) AS house,
+            wm.customer_name, {METER_SITE} AS site,
+            MAX(tr.created_date) AS last_bought,
+            SUBSTRING_INDEX(GROUP_CONCAT(tr.amount_paid ORDER BY tr.created_date DESC), ',', 1) AS last_amount
+        FROM `tabWater Meter` wm
+        LEFT JOIN `tabToken Record` tr ON tr.meter = wm.name AND tr.is_preview = 0 AND tr.amount_paid > 0
+        WHERE IFNULL(wm.status, '') != 'Inactive' {site_cond}
+        GROUP BY wm.name
+        HAVING last_bought IS NULL OR DATE(last_bought) < %(cutoff)s
+    """, params, as_dict=True)
+
+    today = frappe.utils.getdate(frappe.utils.nowdate())
+    stopped = sorted((r for r in rows if r.last_bought), key=lambda r: r.last_bought, reverse=True)
+    for r in stopped:
+        r.days_since = (today - frappe.utils.getdate(r.last_bought)).days
+        r.last_amount = frappe.utils.flt(r.last_amount)
+    return {
+        "days": days,
+        "stopped_count": len(stopped),
+        "never_count": sum(1 for r in rows if not r.last_bought),
+        "stopped": stopped[: int(limit)],
+    }
+
+
+# Vend errors after which Calin may already have issued the token: retrying
+# could sell it twice, so staff must check Calin first
+UNSAFE_TO_RETRY = ("check Calin", "issued by Calin", "No response from Calin")
+
+
+@frappe.whitelist()
+def get_failed_payments(days: int = 30):
+    """M-Pesa payments of the last `days` days that bought no token: submitted
+    ones whose vend failed (with Calin's reason and whether a retry is safe),
+    and ones still in draft because they matched no customer. A payment that
+    only paid the service charge leaves nothing unallocated and isn't listed."""
+    frappe.has_permission("Mpesa C2B Payment Register", "read", throw=True)
+    since = frappe.utils.add_days(frappe.utils.nowdate(), -int(days))
+    rows = frappe.db.sql("""
+        SELECT c.name, c.transid, c.billrefnumber, c.transamount, c.full_name, c.docstatus, c.creation,
+            pe.unallocated_amount
+        FROM `tabMpesa C2B Payment Register` c
+        LEFT JOIN `tabToken Record` tr ON tr.mpesa_receipt_number = c.transid
+        LEFT JOIN `tabPayment Entry` pe ON pe.name = c.payment_entry
+        WHERE c.creation >= %(since)s AND c.docstatus < 2 AND tr.name IS NULL
+        ORDER BY c.creation DESC
+    """, {"since": since}, as_dict=True)
+
+    failed = []
+    for r in rows:
+        if r.docstatus == 1 and r.unallocated_amount is not None and r.unallocated_amount <= 0:
+            continue
+        if r.docstatus == 0:
+            r.reason = "Not matched to a customer; open it and set the customer"
+            r.can_retry = False
+        else:
+            error = frappe.db.sql("""
+                SELECT error FROM `tabError Log`
+                WHERE method = 'Calin Token Vend Error' AND creation >= %(since)s AND error LIKE %(like)s
+                ORDER BY creation DESC LIMIT 1
+            """, {"since": r.creation, "like": f"C2B {r.name},%"})
+            text = error[0][0] if error else ""
+            # The reason is on the line after "C2B ..., M-Pesa ..., KES ..., account ..."
+            lines = [ln for ln in text.splitlines() if ln.strip()]
+            r.reason = (lines[1] if len(lines) > 1 else "No token yet; the vend may still be running")[:200]
+            r.can_retry = not any(flag in text for flag in UNSAFE_TO_RETRY)
+        failed.append(r)
+    return failed
