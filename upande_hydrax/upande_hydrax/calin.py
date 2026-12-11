@@ -93,12 +93,16 @@ class CalinClient:
         Logs in again once if a Calin Prepay login has expired."""
         payload = self._post(path, body, timeout)
         if not self.is_water and self.server.username and payload.get("code") in LOGGED_OUT_CODES:
+            # A saved API token Calin no longer accepts, or an expired login:
+            # log in afresh with the username and password, and keep using that
             forget_login(self.name)
-            payload = self._post(path, body, timeout)
+            payload = self._post(path, body, timeout, force_login=True)
         return payload
 
-    def _post(self, path, body, timeout):
-        response = requests.post(f"{self.base_url}{path}", json=body, headers=self._headers(), timeout=timeout)
+    def _post(self, path, body, timeout, force_login=False):
+        response = requests.post(
+            f"{self.base_url}{path}", json=body, headers=self._headers(force_login), timeout=timeout
+        )
         if response.status_code == 401 and not self.is_water:
             return {"code": 50008, "reason": "Unauthorized"}
         return response.json()
@@ -114,11 +118,14 @@ class CalinClient:
         result = payload["result"]
         return result[0] if isinstance(result, list) else result
 
-    def _headers(self):
-        # An API token entered on the server is used as it is; a Calin Prepay
-        # server without one logs in with its username and password
-        token = self.server.get_password("api_token", raise_exception=False)
-        if not token and not self.is_water:
+    def _headers(self, force_login=False):
+        # An API token entered on the server is used as it is (a pasted
+        # "Bearer " prefix or spaces are dropped); a Calin Prepay server without
+        # one, or whose token was refused, logs in with its username and password
+        token = (self.server.get_password("api_token", raise_exception=False) or "").strip()
+        if token.lower().startswith("bearer "):
+            token = token[7:].strip()
+        if not self.is_water and (force_login or not token):
             token = self._login()
         return {"Authorization": f"Bearer {token}"}
 
