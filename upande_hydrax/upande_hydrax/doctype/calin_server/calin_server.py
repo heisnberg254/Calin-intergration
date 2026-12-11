@@ -49,8 +49,12 @@ class CalinServer(Document):
 				)
 			)
 
-		if self.api_type == "Calin Prepay" and not self.username:
-			frappe.throw(_("A Calin Prepay server needs the Username it logs in with."))
+		if (
+			self.api_type == "Calin Prepay"
+			and not self.username
+			and not self.get_password("api_token", raise_exception=False)
+		):
+			frappe.throw(_("A Calin Prepay server needs an API Token, or the Username and Password it logs in with."))
 
 	def on_update(self):
 		# New credentials take effect on the next call, not after the cached login expires

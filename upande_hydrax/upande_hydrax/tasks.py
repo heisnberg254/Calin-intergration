@@ -52,16 +52,20 @@ def sync_server(server: str):
     """Pull one server's meters and tokens now (the Calin Server form's button)."""
     frappe.only_for("System Manager")
     calin = CalinClient(server)
+    _sync_dcus(calin)
     _sync_water_meters(calin)
     _sync_token_records(calin)
 
 
 @frappe.whitelist()
 def sync_all_dcus():
-    _each_server(_sync_dcus, "DCU Sync Failed", api_type=WATER)
+    _each_server(_sync_dcus, "DCU Sync Failed")
 
 
 def _sync_dcus(calin):
+    if not calin.is_water:
+        return _sync_gateways(calin)
+
     loc_rows = _fetch_all_pages(calin, "/api/concentrator/read", {
         "concentratorId": None, "name": None, "lat": None, "lng": None, "remark": None,
         "createDateRange": None, "updateDateRange": None, "orderBy": "concentratorId asc",
@@ -129,6 +133,42 @@ def _sync_dcus(calin):
                     "last_seen": stat.get("last_seen")
                 })
             updated += 1
+
+    frappe.db.commit()
+    frappe.msgprint(f"DCU sync from {calin.name}: {created} created, {updated} updated")
+
+
+def _sync_gateways(calin):
+    """Calin Prepay calls its DCUs gateways; save each one as a DCU, named by
+    its gateway ID (the MAC address Calin shows)."""
+    rows = _fetch_all_pages(calin, "/api/gateway/read", {
+        "gateWayId": None, "gateWayName": None, "status": None, "remark": None,
+        "createDateRange": None, "updateDateRange": None, "orderBy": "gateWayId asc", "searchTerm": None,
+    }, "DCU Status Fetch Failed")
+    if rows is None:
+        return
+
+    created, updated = 0, 0
+    for row in rows:
+        dcu_id = row.get("gateWayId")
+        if not dcu_id:
+            continue
+        fields = {
+            "dcu_name": row.get("gateWayName") or dcu_id,
+            "status": "Online" if row.get("status") else "Offline",
+        }
+        # DCU.site_name links to a Site record, which is named by hash
+        site = calin.server.default_site and frappe.db.get_value(
+            "Site", {"site_name": calin.server.default_site}, "name"
+        )
+        if site:
+            fields["site_name"] = site
+        if frappe.db.exists("DCU", dcu_id):
+            frappe.db.set_value("DCU", dcu_id, fields)
+            updated += 1
+        else:
+            frappe.get_doc({"doctype": "DCU", "dcu_id": dcu_id, **fields}).insert(ignore_permissions=True)
+            created += 1
 
     frappe.db.commit()
     frappe.msgprint(f"DCU sync from {calin.name}: {created} created, {updated} updated")

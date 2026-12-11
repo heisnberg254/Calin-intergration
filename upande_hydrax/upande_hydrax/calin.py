@@ -92,7 +92,7 @@ class CalinClient:
         """POST to Calin and return its whole reply ({code, reason, result}).
         Logs in again once if a Calin Prepay login has expired."""
         payload = self._post(path, body, timeout)
-        if not self.is_water and payload.get("code") in LOGGED_OUT_CODES:
+        if not self.is_water and self.server.username and payload.get("code") in LOGGED_OUT_CODES:
             forget_login(self.name)
             payload = self._post(path, body, timeout)
         return payload
@@ -115,7 +115,11 @@ class CalinClient:
         return result[0] if isinstance(result, list) else result
 
     def _headers(self):
-        token = self.server.get_password("api_token", raise_exception=False) if self.is_water else self._login()
+        # An API token entered on the server is used as it is; a Calin Prepay
+        # server without one logs in with its username and password
+        token = self.server.get_password("api_token", raise_exception=False)
+        if not token and not self.is_water:
+            token = self._login()
         return {"Authorization": f"Bearer {token}"}
 
     def _login(self):
@@ -166,7 +170,9 @@ class CalinClient:
             "isPreview": bool(preview),
             **self.company(),
         }
-        if not preview:
+        # Only sent when set: Calin Water refuses a sale without it ("Incorrect
+        # authorization password"); a server that doesn't check it needs none
+        if not preview and self.vending_password():
             body["authorizationPassword"] = self.vending_password()
 
         if not self.is_water:

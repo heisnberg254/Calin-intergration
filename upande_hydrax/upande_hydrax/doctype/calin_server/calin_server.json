@@ -70,13 +70,14 @@
    "label": "Calin Company"
   },
   {
-   "depends_on": "eval:doc.api_type=='Calin Water'",
    "fieldname": "api_token",
    "fieldtype": "Password",
-   "label": "API Token"
+   "label": "API Token",
+   "description": "The Bearer token Calin gives after login. For Calin Prepay you can leave it empty and fill in Username and Password instead."
   },
   {
    "depends_on": "eval:doc.api_type=='Calin Prepay'",
+   "description": "Only needed when no API Token is entered.",
    "fieldname": "username",
    "fieldtype": "Data",
    "label": "Username"
@@ -91,7 +92,7 @@
    "fieldname": "vending_password",
    "fieldtype": "Password",
    "label": "Vending Authorization Password",
-   "description": "The password Calin asks for before it issues a token."
+   "description": "The password Calin asks for before it issues a token. Leave empty if this server doesn't ask for one; if Calin then refuses, the Error Log says so and nothing is issued."
   },
   {
    "default": "Cash",
@@ -145,7 +146,7 @@
    "link_fieldname": "calin_server"
   }
  ],
- "modified": "2026-12-11 10:00:00.000000",
+ "modified": "2026-12-11 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Upande Hydrax",
  "name": "Calin Server",

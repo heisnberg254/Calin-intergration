@@ -278,8 +278,6 @@ def _client(meter, vending=True):
     if not calin.is_water:
         frappe.throw(_("House {0} is on Calin Server {1} ({2}); credits there aren't supported from Hydrax yet. "
                        "Do it in Calin directly.").format(_house(meter), calin.name, calin.api_type))
-    if vending and not calin.vending_password():
-        frappe.throw(_("Vending Authorization Password is not set on Calin Server {0}.").format(calin.name))
     return calin
 
 

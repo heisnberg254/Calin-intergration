@@ -89,9 +89,6 @@ def vend_token(c2b_name):
     if not calin.server.enabled:
         _log_vend_error(c2b, f"Calin Server {calin.name} is disabled; nothing was issued")
         return
-    if not calin.vending_password():
-        _log_vend_error(c2b, f"Vending Authorization Password is not set on Calin Server {calin.name}")
-        return
 
     # Any unpaid service charge comes out of the payment before water is bought
     water_amount = _water_amount(c2b)
